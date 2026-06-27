@@ -1,0 +1,12 @@
+server:
+  forward-headers-strategy: framework
+
+spring:
+  web:
+    resources:
+      cache:
+        period: 3600
+
+logging:
+  level:
+    com.papertrail: INFO

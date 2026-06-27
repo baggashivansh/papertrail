@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: papertrail
+    runtime: java
+    buildCommand: ./mvnw clean package -DskipTests
+    startCommand: java -jar target/papertrail-0.0.1-SNAPSHOT.jar
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: COGNEE_BASE_URL
+        value: https://api.cognee.ai
+      - key: COGNEE_API_KEY
+        sync: false
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod

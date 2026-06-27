@@ -1,0 +1,19 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: papertrail
+
+cognee:
+  api-key: ${COGNEE_API_KEY:}
+  base-url: ${COGNEE_BASE_URL:https://api.cognee.ai}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
