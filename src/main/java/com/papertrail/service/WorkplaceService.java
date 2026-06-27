@@ -10,13 +10,20 @@ import java.util.List;
 public class WorkplaceService {
 
     private final CogneeService cogneeService;
+    private final UserContext userContext;
+    private final DatasetAccessService datasetAccess;
 
-    public WorkplaceService(CogneeService cogneeService) {
+    public WorkplaceService(
+            CogneeService cogneeService,
+            UserContext userContext,
+            DatasetAccessService datasetAccess) {
         this.cogneeService = cogneeService;
+        this.userContext = userContext;
+        this.datasetAccess = datasetAccess;
     }
 
     public Workplace create(String name) {
-        String datasetName = CogneeService.toDatasetName(name);
+        String datasetName = CogneeService.toDatasetName(userContext.requireUserId(), name);
         cogneeService.remember("Workplace memory initialized for: " + name, datasetName);
 
         CogneeDataset created = cogneeService.listDatasets().stream()
@@ -29,20 +36,19 @@ public class WorkplaceService {
 
     public List<Workplace> list() {
         return cogneeService.listDatasets().stream()
-                .filter(d -> d.name() != null && d.name().startsWith("workplace_"))
                 .map(d -> Workplace.fromDataset(d.id(), d.name()))
                 .toList();
     }
 
     public void forget(String workplaceId) {
-        CogneeDataset dataset = cogneeService.listDatasets().stream()
-                .filter(d -> workplaceId.equals(d.id()) || workplaceId.equals(d.name()))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Workplace not found: " + workplaceId));
+        CogneeDataset dataset = datasetAccess.requireOwnedDataset(workplaceId);
+        if (dataset == null) {
+            throw new IllegalArgumentException("Workplace not found");
+        }
         cogneeService.forgetDataset(dataset.id());
     }
 
     public void forgetAll() {
-        cogneeService.forgetAll();
+        cogneeService.forgetAllForUser();
     }
 }

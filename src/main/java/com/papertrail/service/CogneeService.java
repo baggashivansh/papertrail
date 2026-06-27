@@ -3,8 +3,9 @@ package com.papertrail.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.papertrail.dto.CogneeDataset;
 import com.papertrail.dto.CogneeSearchResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
@@ -12,17 +13,31 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class CogneeService {
 
     private final WebClient cogneeClient;
+    private final boolean mockMode;
+    private final UserContext userContext;
+    private final Map<UUID, InMemoryMemoryStore> memoryStores = new ConcurrentHashMap<>();
 
-    public CogneeService(WebClient cogneeWebClient) {
+    public CogneeService(
+            @Autowired(required = false) WebClient cogneeWebClient,
+            @Value("${cognee.mock-mode:false}") boolean mockMode,
+            UserContext userContext) {
         this.cogneeClient = cogneeWebClient;
+        this.mockMode = mockMode;
+        this.userContext = userContext;
     }
 
     public void remember(String data, String datasetName) {
+        if (mockMode) {
+            store().remember(data, datasetName);
+            return;
+        }
         Map<String, Object> body = Map.of(
                 "data", data,
                 "datasetName", datasetName
@@ -36,6 +51,10 @@ public class CogneeService {
     }
 
     public void improve(String feedback, String datasetName) {
+        if (mockMode) {
+            store().remember("[correction] " + feedback, datasetName);
+            return;
+        }
         Map<String, Object> body = Map.of(
                 "data", feedback,
                 "datasetName", datasetName,
@@ -50,6 +69,9 @@ public class CogneeService {
     }
 
     public String recall(String query, List<String> datasets) {
+        if (mockMode) {
+            return store().recall(query, datasets);
+        }
         Map<String, Object> body = new HashMap<>();
         body.put("query", query);
         body.put("search_type", "GRAPH_COMPLETION");
@@ -63,7 +85,6 @@ public class CogneeService {
                     .retrieve()
                     .bodyToMono(JsonNode.class)
                     .block();
-
             return extractAnswer(response);
         } catch (WebClientResponseException e) {
             JsonNode fallback = cogneeClient.post()
@@ -77,6 +98,9 @@ public class CogneeService {
     }
 
     public List<CogneeSearchResponse.SearchResult> recallChunks(String query, List<String> datasets) {
+        if (mockMode) {
+            return store().recallChunks(query, datasets);
+        }
         Map<String, Object> body = Map.of(
                 "query", query,
                 "search_type", "CHUNKS",
@@ -95,16 +119,29 @@ public class CogneeService {
     }
 
     public List<CogneeDataset> listDatasets() {
+        String prefix = userPrefix(userContext.requireUserId());
+        if (mockMode) {
+            return store().listDatasets();
+        }
         List<CogneeDataset> datasets = cogneeClient.get()
                 .uri("/api/v1/datasets")
                 .retrieve()
                 .bodyToMono(new ParameterizedTypeReference<List<CogneeDataset>>() {})
                 .block();
 
-        return datasets != null ? datasets : List.of();
+        if (datasets == null) {
+            return List.of();
+        }
+        return datasets.stream()
+                .filter(d -> d.name() != null && d.name().startsWith(prefix))
+                .toList();
     }
 
     public void forgetDataset(String datasetId) {
+        if (mockMode) {
+            store().forgetDataset(datasetId);
+            return;
+        }
         cogneeClient.delete()
                 .uri("/api/v1/datasets/{datasetId}", datasetId)
                 .retrieve()
@@ -113,6 +150,10 @@ public class CogneeService {
     }
 
     public void forgetEntry(String datasetId, String dataId) {
+        if (mockMode) {
+            store().forgetEntry(datasetId, dataId);
+            return;
+        }
         cogneeClient.delete()
                 .uri("/api/v1/datasets/{datasetId}/data/{dataId}", datasetId, dataId)
                 .retrieve()
@@ -120,20 +161,35 @@ public class CogneeService {
                 .block();
     }
 
-    public void forgetAll() {
-        List<CogneeDataset> datasets = listDatasets();
-        for (CogneeDataset dataset : datasets) {
-            if (dataset.name() != null && dataset.name().startsWith("workplace_")) {
-                forgetDataset(dataset.id());
-            }
+    public void forgetAllForUser() {
+        if (mockMode) {
+            store().forgetAll();
+            return;
         }
+        listDatasets().forEach(d -> forgetDataset(d.id()));
     }
 
-    public static String toDatasetName(String workplaceSlug) {
+    public static String userPrefix(UUID userId) {
+        return "u_" + userId.toString().replace("-", "");
+    }
+
+    public static String toDatasetName(UUID userId, String workplaceSlug) {
         String slug = workplaceSlug.toLowerCase()
                 .replaceAll("[^a-z0-9]+", "_")
                 .replaceAll("^_|_$", "");
-        return "workplace_" + slug;
+        String prefix = userPrefix(userId) + "_wp_";
+        if (slug.startsWith(prefix)) {
+            return slug;
+        }
+        if (slug.startsWith("workplace_")) {
+            slug = slug.substring("workplace_".length());
+        }
+        return prefix + slug;
+    }
+
+    private InMemoryMemoryStore store() {
+        UUID userId = userContext.requireUserId();
+        return memoryStores.computeIfAbsent(userId, id -> new InMemoryMemoryStore(userPrefix(id)));
     }
 
     private String extractAnswer(JsonNode response) {

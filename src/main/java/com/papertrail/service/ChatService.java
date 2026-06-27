@@ -9,13 +9,15 @@ import java.util.List;
 public class ChatService {
 
     private final CogneeService cogneeService;
+    private final DatasetAccessService datasetAccess;
 
-    public ChatService(CogneeService cogneeService) {
+    public ChatService(CogneeService cogneeService, DatasetAccessService datasetAccess) {
         this.cogneeService = cogneeService;
+        this.datasetAccess = datasetAccess;
     }
 
     public String ask(ChatRequest request) {
-        String datasetName = CogneeService.toDatasetName(request.workplaceId());
+        String datasetName = datasetAccess.resolveDatasetName(request.workplaceId());
         return cogneeService.recall(request.message(), List.of(datasetName));
     }
 }

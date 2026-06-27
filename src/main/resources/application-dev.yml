@@ -1,0 +1,6 @@
+cognee:
+  mock-mode: true
+
+logging:
+  level:
+    com.papertrail: DEBUG

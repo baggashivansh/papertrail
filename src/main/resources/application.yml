@@ -8,6 +8,7 @@ spring:
 cognee:
   api-key: ${COGNEE_API_KEY:}
   base-url: ${COGNEE_BASE_URL:https://api.cognee.ai}
+  mock-mode: ${COGNEE_MOCK:true}
 
 management:
   endpoints:
